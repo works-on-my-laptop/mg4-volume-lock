@@ -60,8 +60,8 @@ adb install -r -i com.zone.hmi.appstore app-release.apk
 
 ## 开发与原理
 
-- 构建方法、代码结构、行为约定：[AGENTS.md](AGENTS.md)
-- 实现原理（为什么不能走 AudioManager、按键如何被抢先消费、音量通道怎么走）：[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+- 构建与测试命令：[`justfile`](justfile)（`just build` / `just test` / `just check`）
+- 代码结构、行为约定与实现原理（为什么不能走 AudioManager、按键如何被抢先消费、音量通道怎么走）：[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 - 界面规范与 HTML 预览：[design/](design/)
 
 ## 许可证

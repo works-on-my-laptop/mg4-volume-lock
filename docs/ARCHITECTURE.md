@@ -83,7 +83,7 @@ shouldConsume = 开关打开 && 音量通道就绪
 
 ## 9 日志
 
-- logcat + JSONL（`files/logs/events-yyyyMMdd.jsonl`，按天分文件；单文件超 2 MB 时轮转，`保留最近 7 天且总量不超过 5 MB`，超出按最旧删除）。
+- logcat + JSONL（`files/logs/events-yyyyMMdd.jsonl`，按天分文件；单文件超 2 MB 时轮转，保留最近 7 天且总量不超过 5 MB，超出按最旧删除）。
 - 界面「最近事件」读内存环形缓冲，最多 50 条；错误事件用 error 色。
 - 事件类型：按键步进、连调、通道状态、服务启停、开关切换。
 

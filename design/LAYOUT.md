@@ -92,12 +92,6 @@ TopAppBar 64dp（标题 titleLarge「音量锁」；右侧 actions：主题三�
 - 窗口尺寸用参数核对：`?w=1024&h=600`、`?clean=1` 隐藏控件、`?scene=` `?theme=` 直达。
 - 截图存 `screenshots/`（不入库）。
 
-## 不做通话检测
-
-- 车机通话**完全不经 `AudioManager`**（实测 mode 全程 `MODE_NORMAL`，"In ring or call" 恒 false），三方 App 也没有可见的 active 播放器可判；
-- 产品上接受：**通话中按音量键仍只调媒体音量，通话音量用中控或手机调**（已写进界面「边界与限制」）；
-- 因此 App **不注册任何通话/蓝牙监听**，少一块易碎逻辑。
-
 ## 与其它文档
 
 - 通道与按键状态机 → [`../docs/ARCHITECTURE.md`](../docs/ARCHITECTURE.md)

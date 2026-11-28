@@ -31,7 +31,7 @@ import kotlinx.coroutines.launch
 /**
  * 前台服务：持有音量通道与按键客户端，把「消费按键 → 只写媒体组」串起来。
  *
- * 行为不变量见 AGENTS.md §4：只写 groupId=1、flags=0、回调零 IO、通道异常静默回落。
+ * 行为不变量：只写 groupId=1、flags=0、回调零 IO、通道异常静默回落。
  */
 class VolumeKeyService : Service() {
 
