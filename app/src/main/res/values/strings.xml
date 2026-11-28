@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">音量锁</string>
+    <!-- 发布信息 -->
+    <string name="about_license">MIT</string>
+    <string name="about_repo">https://github.com/works-on-my-laptop/mg4-volume-lock</string>
+</resources>

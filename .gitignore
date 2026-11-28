@@ -1,0 +1,27 @@
+# Android / Gradle
+build/
+.gradle/
+.kotlin/
+local.properties
+keystore.properties
+*.jks
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+.externalNativeBuild/
+.cxx/
+
+# IDE
+.idea/
+*.iml
+.vscode/
+.DS_Store
+
+# 本地截图（每次改 UI 都会变，不入库）
+design/screenshots/
+design/screens/
+
+# 本地日志
+*.log

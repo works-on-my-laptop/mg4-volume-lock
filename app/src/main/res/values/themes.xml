@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 关掉系统自带 ActionBar：标题统一由 Compose 的 M3 TopAppBar 提供，避免两个标题 -->
+    <style name="Theme.VolumeLock" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@android:color/white</item>
+    </style>
+</resources>
