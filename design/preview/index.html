@@ -161,6 +161,7 @@
   .about-row{display:flex;gap:24px}
   .about-label{flex:0 0 88px;font-size:12px;line-height:20px;letter-spacing:.5px;color:var(--on-surface-variant)}
   .about-value{font-size:14px;line-height:20px;letter-spacing:.25px;color:var(--on-surface);word-break:break-all}
+  .about-note{font-size:12px;line-height:16px;letter-spacing:.4px;color:var(--on-surface-variant)}
   .dialog .actions{display:flex;justify-content:flex-end}
 </style>
 </head>
@@ -275,6 +276,7 @@
             <div class="about-row"><span class="about-label">开源许可</span><span class="about-value">MIT</span></div>
             <div class="about-row"><span class="about-label">仓库</span><span class="about-value mono">https://github.com/works-on-my-laptop/mg4-volume-lock</span></div>
           </div>
+          <div class="about-note">个人项目，风险自担；不接受 PR，Issue 不保证回复。</div>
           <div class="actions"><button class="btn text" id="closeAbout">关闭</button></div>
         </div>
       </div>
@@ -287,8 +289,8 @@
 const SCENES = {
   'on':          {state:'on',         logs:'few'},
   'off':         {state:'off',        logs:'off'},
-  'connecting':  {state:'connecting', logs:'few'},
-  'down':        {state:'down',       logs:'few'},
+  'connecting':  {state:'connecting', logs:'connecting'},
+  'down':        {state:'down',       logs:'down'},
   'log-many':    {state:'on',         logs:'many'},
   'log-scrolled':{state:'on',         logs:'many', scrollUp:true},
   'log-empty':   {state:'on',         logs:'empty'},
@@ -303,25 +305,42 @@ const resolvedTheme = () => THEME_MODE === 'dark' ? 'dark'
 const STATUS = {off:'已关闭 · 按键为原厂行为',on:'已生效 · 只调媒体音量',connecting:'连接中… 稍候',
 down:'通道异常 · 按键已回落原厂'};
 
+/* 日志行照抄 App 实际输出（core/log/EventText）：旧 → 新，最新在底部；detail 为空就不画第二行 */
 const few = [
-  ['10:11:02','音量 8 → 9（媒体）','短按 · 步长 1',false],
+  ['10:10:17','服务启动','前台服务已创建',false],
+  ['10:10:17','开关打开','按键由本应用接管',false],
+  ['10:10:19','音量通道就绪','',false],
   ['10:10:41','音量 9 → 8（媒体）','短按 · 步长 1',false],
-  ['10:09:58','已生效 · 只调媒体音量','通道就绪',false],
+  ['10:11:02','音量 8 → 9（媒体）','短按 · 步长 1',false],
+];
+const connectingLogs = [
+  ['10:12:03','服务启动','前台服务已创建',false],
+  ['10:12:03','开关打开','按键由本应用接管',false],
+];
+const downLogs = [
+  ['10:13:10','服务启动','前台服务已创建',false],
+  ['10:13:10','通道错误','bind core failed',true],
+  ['10:13:10','按键通道错误','bind inputextservice 失败',true],
+  ['10:13:10','开关打开','按键由本应用接管',false],
+  ['10:13:13','按键通道错误','bind inputextservice 失败',true],
+  ['10:13:13','通道错误','bind core failed',true],
 ];
 const many = [
-  ['10:24:31','音量 14 → 15（媒体）','长按连调 · 步长 1',false],
-  ['10:24:30','音量 13 → 14（媒体）','长按连调 · 步长 1',false],
-  ['10:24:29','音量 12 → 13（媒体）','长按起调',false],
-  ['10:23:58','音量 11 → 12（媒体）','短按 · 步长 1',false],
-  ['10:21:07','通道断开，按键回落原厂','重连中（每 3s 重试）',true],
-  ['10:21:02','音量 8 → 7（媒体）','短按 · 步长 1',false],
-  ['10:20:55','音量 7 → 8（媒体）','短按 · 步长 1',false],
-  ['10:20:31','音量 8 → 9（媒体）','短按 · 步长 1',false],
-  ['10:19:47','已生效 · 只调媒体音量','通道就绪',false],
+  ['10:18:55','服务启动','前台服务已创建',false],
+  ['10:18:56','按键回调已注册','codes=512,513',false],
+  ['10:18:56','开关打开','按键由本应用接管',false],
+  ['10:18:57','音量通道就绪','',false],
   ['10:19:12','音量 9 → 10（媒体）','短按 · 步长 1',false],
-  ['10:18:55','音量 10 → 9（媒体）','短按 · 步长 1',false],
+  ['10:19:47','音量 10 → 11（媒体）','短按 · 步长 1',false],
+  ['10:20:31','音量 11 → 12（媒体）','短按 · 步长 1',false],
+  ['10:20:55','音量 12 → 13（媒体）','短按 · 步长 1',false],
+  ['10:21:07','音量 13 → 14（媒体）','长按连调',false],
+  ['10:21:08','音量 14 → 15（媒体）','长按连调',false],
+  ['10:21:09','音量 15 → 16 写入失败（媒体）','车机没接受，界面保持 15',true],
+  ['10:21:09','音量通道断开，按键回落原厂','',true],
+  ['10:21:09','通道错误','volume binder 已死亡',true],
 ];
-const LOGS = {off:[], empty:[], few:few, many:many};
+const LOGS = {off:[], empty:[], few:few, connecting:connectingLogs, down:downLogs, many:many};
 
 const frame = document.getElementById('frame');
 const switchCard = document.getElementById('switchCard');
@@ -346,7 +365,7 @@ function renderLogs(allItems, state) {
   logList.innerHTML = items.map(([ts, ev, detail, err]) =>
     '<li class="log-row' + (err ? ' is-error' : '') + '">' +
       '<div class="line1"><span class="ts mono">' + ts + '</span><span class="ev">' + ev + '</span></div>' +
-      '<div class="detail">' + detail + '</div>' +
+      (detail ? '<div class="detail">' + detail + '</div>' : '') +
     '</li>').join('');
   logCount.textContent = '共 ' + items.length + ' 条';
   logList.scrollTop = logList.scrollHeight;
