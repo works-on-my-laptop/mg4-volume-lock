@@ -55,6 +55,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mg4.volumelock.core.log.LogEvent
 import com.mg4.volumelock.core.state.LockState
 import com.mg4.volumelock.core.state.ThemeMode
+import com.mg4.volumelock.core.volume.MediaLevel
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -68,7 +69,7 @@ private const val COMPACT_HEIGHT_DP = 700
 fun VolumeLockScreen(viewModel: VolumeLockViewModel) {
     val lockState by viewModel.lockState.collectAsStateWithLifecycle()
     val enabled by viewModel.enabled.collectAsStateWithLifecycle()
-    val mediaVolume by viewModel.mediaVolume.collectAsStateWithLifecycle()
+    val mediaLevel by viewModel.mediaLevel.collectAsStateWithLifecycle()
     val events by viewModel.events.collectAsStateWithLifecycle()
     val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
     var showAbout by remember { mutableStateOf(false) }
@@ -120,7 +121,7 @@ fun VolumeLockScreen(viewModel: VolumeLockViewModel) {
                     SwitchCard(
                         lockState = lockState,
                         enabled = enabled,
-                        mediaVolume = mediaVolume,
+                        mediaLevel = mediaLevel,
                         onToggle = viewModel::setEnabled,
                     )
                     HelpCard(
@@ -153,7 +154,7 @@ private fun statusText(state: LockState): String = when (state) {
 private fun SwitchCard(
     lockState: LockState,
     enabled: Boolean,
-    mediaVolume: Int?,
+    mediaLevel: MediaLevel?,
     onToggle: (Boolean) -> Unit,
 ) {
     val container: Color = when (lockState) {
@@ -194,18 +195,21 @@ private fun SwitchCard(
                     )
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        text = mediaVolume?.toString() ?: "—",
+                        text = mediaLevel?.value?.toString() ?: "—",
                         style = MaterialTheme.typography.headlineSmall,
                         color = content,
                         modifier = Modifier.alignByBaseline(),
                     )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = "/ 30",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = content,
-                        modifier = Modifier.alignByBaseline(),
-                    )
+                    // 上限只跟车机上报的值走；读不到就只显示数值，不编一个 30 出来
+                    mediaLevel?.let { level ->
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "/ ${level.max}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = content,
+                            modifier = Modifier.alignByBaseline(),
+                        )
+                    }
                 }
             }
         }

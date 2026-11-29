@@ -16,8 +16,8 @@ import com.mg4.volumelock.core.key.KeyIntent
 import com.mg4.volumelock.core.key.KeyPress
 import com.mg4.volumelock.core.log.LogEvent
 import com.mg4.volumelock.core.state.LockState
-import com.mg4.volumelock.core.volume.VolumeRamp
-import com.mg4.volumelock.core.volume.VolumeStep
+import com.mg4.volumelock.core.volume.MediaStepper
+import com.mg4.volumelock.core.volume.StepResult
 import com.mg4.volumelock.data.AppState
 import com.mg4.volumelock.data.EventLogStore
 import com.mg4.volumelock.data.SettingsRepository
@@ -69,12 +69,10 @@ class VolumeKeyService : Service() {
     private lateinit var state: AppState
     private lateinit var channel: VolumeChannel
     private lateinit var input: InputExtClient
-    private lateinit var ramp: VolumeRamp
+    private lateinit var stepper: MediaStepper
 
     @Volatile private var enabled = false
     @Volatile private var everReady = false
-    private var mediaMin = 0
-    private var mediaMax = 30
 
     override fun onCreate() {
         super.onCreate()
@@ -87,13 +85,17 @@ class VolumeKeyService : Service() {
         startForeground(NOTIFICATION_ID, buildNotification())
 
         channel = VolumeChannel(this, channelListener)
+        stepper = MediaStepper(
+            port = channel,
+            scope = scope,
+            observer = stepObserver,
+        )
         input = InputExtClient(
             context = this,
             consumeDecider = { enabled && channel.isReady },
             onKey = ::onKeyPress,
             listener = inputListener,
         )
-        ramp = VolumeRamp(intervalMs = 120) { direction -> step(direction, ramping = true) }
 
         logStore.log(LogEvent.KIND_SERVICE, "服务启动", "前台服务已创建")
         channel.start()
@@ -122,7 +124,7 @@ class VolumeKeyService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
-        ramp.stop()
+        stepper.stopRamp()
         runCatching { input.shutdown() }
         runCatching { channel.shutdown() }
         scope.cancel()
@@ -136,6 +138,8 @@ class VolumeKeyService : Service() {
         if (state.enabled.value == value && this.enabled == value) return
         enabled = value
         state.enabled.value = value
+        // 开关关闭 = 立刻停连调：不能等抬起（注销后那条 UP 永远不会来）
+        if (!value) stepper.stopRamp()
         input.setEnabled(value)
         state.lockState.value = when {
             !value -> LockState.OFF
@@ -152,31 +156,44 @@ class VolumeKeyService : Service() {
 
     private fun onKeyPress(press: KeyPress) {
         when (KeyEventPolicy.decide(press)) {
-            KeyIntent.STEP_UP -> step(+1, ramping = false)
-            KeyIntent.STEP_DOWN -> step(-1, ramping = false)
-            KeyIntent.RAMP_UP -> ramp.start(scope, +1)
-            KeyIntent.RAMP_DOWN -> ramp.start(scope, -1)
-            KeyIntent.STOP_RAMP -> ramp.stop()
+            KeyIntent.STEP_UP -> stepper.step(+1)
+            KeyIntent.STEP_DOWN -> stepper.step(-1)
+            KeyIntent.RAMP_UP -> stepper.startRamp(+1)
+            KeyIntent.RAMP_DOWN -> stepper.startRamp(-1)
+            KeyIntent.STOP_RAMP -> stepper.stopRamp()
             KeyIntent.IGNORE -> Unit
         }
     }
 
-    private fun step(direction: Int, ramping: Boolean) {
-        channel.readVolume(VolumeChannel.GROUP_MEDIA) { current ->
-            if (current < 0) return@readVolume
-            val next = VolumeStep.next(current, direction, mediaMin, mediaMax)
-            if (next == current) return@readVolume
-            channel.writeVolume(VolumeChannel.GROUP_MEDIA, next) { ok ->
-                state.mediaVolume.value = next
+    /** 步进结果只在这里落成界面状态与日志；别处不写 mediaLevel。 */
+    private val stepObserver = MediaStepper.Observer { result ->
+        when (result) {
+            is StepResult.Applied -> {
+                state.mediaLevel.value = result.to
                 logStore.log(
-                    kind = if (ramping) LogEvent.KIND_RAMP else LogEvent.KIND_KEY_STEP,
-                    message = "音量 $current → $next（媒体）",
-                    detail = if (ramping) "长按连调" else "短按 · 步长 1",
-                    error = !ok,
+                    kind = if (result.ramping) LogEvent.KIND_RAMP else LogEvent.KIND_KEY_STEP,
+                    message = "音量 ${result.from.value} → ${result.to.value}（媒体）",
+                    detail = if (result.ramping) "长按连调" else "短按 · 步长 1",
                 )
-                updateEvents()
             }
+
+            is StepResult.WriteFailed -> logStore.log(
+                kind = if (result.ramping) LogEvent.KIND_RAMP else LogEvent.KIND_KEY_STEP,
+                message = "音量 ${result.from.value} → ${result.attempted} 写入失败（媒体）",
+                detail = "车机没接受，界面保持 ${result.from.value}",
+                error = true,
+            )
+
+            is StepResult.Unavailable -> logStore.log(
+                kind = LogEvent.KIND_CHANNEL,
+                message = "音量通道不可用，本次按键未生效",
+                detail = if (result.ramping) "长按连调" else "短按",
+                error = true,
+            )
+
+            is StepResult.Refreshed -> state.mediaLevel.value = result.level
         }
+        updateEvents()
     }
 
     // ---------- 通道 / 输入回调 ----------
@@ -189,12 +206,7 @@ class VolumeKeyService : Service() {
                 ready -> LockState.ACTIVE
                 else -> LockState.CHANNEL_DOWN
             }
-            if (ready) {
-                readBounds()
-                channel.readVolume(VolumeChannel.GROUP_MEDIA) { current ->
-                    if (current >= 0) state.mediaVolume.value = current
-                }
-            }
+            if (ready) stepper.refresh()
             logStore.log(
                 LogEvent.KIND_CHANNEL,
                 if (ready) "音量通道就绪" else "音量通道断开，按键回落原厂",
@@ -222,15 +234,6 @@ class VolumeKeyService : Service() {
 
         override fun onError(message: String) {
             logStore.log(LogEvent.KIND_CHANNEL, "按键通道错误", message, error = true)
-            updateEvents()
-        }
-    }
-
-    private fun readBounds() {
-        channel.readBounds(VolumeChannel.GROUP_MEDIA) { min, max ->
-            mediaMin = min
-            mediaMax = max
-            logStore.log(LogEvent.KIND_CHANNEL, "媒体组范围", "min=$min max=$max")
             updateEvents()
         }
     }

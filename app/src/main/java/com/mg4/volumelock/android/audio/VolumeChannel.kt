@@ -10,6 +10,8 @@ import android.os.HandlerThread
 import android.os.IBinder
 import android.os.Parcel
 import android.os.RemoteException
+import com.mg4.volumelock.core.volume.MediaLevel
+import com.mg4.volumelock.core.volume.MediaVolumePort
 
 /**
  * audioext 音量通道：CoreServiceManager -> IBinderPool -> IVolumeService。
@@ -25,7 +27,7 @@ import android.os.RemoteException
 class VolumeChannel(
     private val context: Context,
     private val listener: Listener,
-) {
+) : MediaVolumePort {
 
     interface Listener {
         fun onReadyChanged(ready: Boolean)
@@ -53,6 +55,10 @@ class VolumeChannel(
     @Volatile private var stopped = false
 
     private var deathRecipient: IBinder.DeathRecipient? = null
+
+    // 媒体组范围：握手成功时读一次，之后复用；只在通道线程读写
+    private var boundsMin = 0
+    private var boundsMax = 30
 
     val isReady: Boolean get() = volume != null
 
@@ -106,6 +112,7 @@ class VolumeChannel(
             volume = vol
             connecting = false
             linkDeath(vol)
+            readBounds()
             listener.onReadyChanged(true)
         } catch (t: Throwable) {
             connecting = false
@@ -181,20 +188,25 @@ class VolumeChannel(
         handler.postDelayed({ connect() }, RETRY_MS)
     }
 
-    // ---- 音量读写（handler 线程）----
+    // ---- MediaVolumePort：读与写排在同一段通道线程里，中间插不进第二拍 ----
 
-    fun readVolume(group: Int, callback: (Int) -> Unit) {
-        handler.post { callback(readVolumeBlocking(group)) }
+    /** 媒体组范围（tx4 / tx3），握手后读一次。只在通道线程调用。 */
+    private fun readBounds() {
+        boundsMin = readIntBlocking(GROUP_MEDIA, 4, 0)
+        boundsMax = readIntBlocking(GROUP_MEDIA, 3, 30)
     }
 
-    fun writeVolume(group: Int, level: Int, callback: (Boolean) -> Unit) {
-        handler.post { callback(writeVolumeBlocking(group, level)) }
+    override fun onChannelThread(block: () -> Unit) {
+        handler.post(block)
     }
 
-    /** 读该组的 min/max（tx4 / tx3），用于步进钳制。 */
-    fun readBounds(group: Int, callback: (min: Int, max: Int) -> Unit) {
-        handler.post { callback(readIntBlocking(group, 4, 0), readIntBlocking(group, 3, 30)) }
+    override fun read(): MediaLevel? {
+        val level = readVolumeBlocking(GROUP_MEDIA)
+        if (level < 0) return null
+        return MediaLevel(level, boundsMin, boundsMax)
     }
+
+    override fun write(value: Int): Boolean = writeVolumeBlocking(GROUP_MEDIA, value)
 
     private fun readIntBlocking(group: Int, transaction: Int, fallback: Int): Int {
         val v = volume ?: return fallback
