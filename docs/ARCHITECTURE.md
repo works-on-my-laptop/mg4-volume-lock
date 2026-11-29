@@ -29,7 +29,7 @@ ui/        Compose 界面：只读 AppState 的 StateFlow，不碰 Binder/Parcel
 service/   前台服务（持有通道与按键客户端）、开机接收器
 android/   车机 Binder 适配：按键回调注册、音量通道客户端
 data/      DataStore 设置、事件日志（JSONL）、进程内 AppState
-core/      纯 Kotlin：按键判定、接管状态、音量步进（读-算-写 + 连调）、事件与文案（可 JVM 单测）
+core/      纯 Kotlin：按键判定、接管状态、步进计划与连调、事件与文案（可 JVM 单测）
 di/        手写 AppContainer
 ```
 
@@ -46,7 +46,7 @@ di/        手写 AppContainer
 | 抬起 | 停止连调 |
 | 其它按键 | 忽略 |
 
-连调用协程 `delay` 实现，测试里用虚拟时间推进。**短按与连调都由 `core/volume/MediaStepper` 驱动**：服务的 `onKeyPress` 只把 `KeyIntent` 转给它，不再自己读-算-写。
+连调用协程 `delay` 实现，测试里用虚拟时间推进。**短按与连调都由 `core/volume/MediaStepper` 驱动**：服务的 `onKeyPress` 只把 `KeyIntent` 转给它。媒体组怎么变（读 → 算 → 写）由端口一次做完，步进器只管节奏。
 
 ## 5 消费判定与界面状态
 
@@ -74,7 +74,9 @@ shouldConsume = 开关打开 && 音量通道就绪
 - 只写**媒体组**；导航组只读不写。
 - 写接口的 `flags` 恒为 0（同步直写）。另一个分支是异步 UI 路径，实测无音量条且读回滞后，不用。
 - binder 死亡/服务重启：`linkToDeath` + 3 秒重连；重连期间视为通道未就绪，按键自动回落原厂。
-- 一次步进的「读当前值 → 钳制 → 写回」在**同一个通道事务**内完成（`MediaVolumePort.onChannelThread`），两拍按键不会读到同一个旧值；媒体组 min/max 只在握手成功时读一次（tx4 / tx3），之后复用。
+- 一次步进的「读当前值 → 钳制 → 写回」由**端口自己**在同一段通道事务里做完：`MediaVolumePort` 只有「走一步」「读一次」两个动作，裸的读与写不外露，两拍按键不会读到同一个旧值。
+- 端口照着 `VolumeStep.plan` 执行：到顶/到底不写、也不记事件；读不到通道报不可用。这三条判定留在 core，有单测；端口只负责在通道线程上照做。
+- 媒体组 min/max 只在握手成功时读一次（tx4 / tx3），之后复用。
 - 写入失败不更新界面数值：界面与日志都取 `StepResult`，写失败只记一条错误事件，显示值仍停在上次真正生效的读数。
 
 ## 7 开关与持久化

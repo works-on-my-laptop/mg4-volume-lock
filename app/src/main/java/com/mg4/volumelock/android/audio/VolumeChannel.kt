@@ -12,6 +12,9 @@ import android.os.Parcel
 import android.os.RemoteException
 import com.mg4.volumelock.core.volume.MediaLevel
 import com.mg4.volumelock.core.volume.MediaVolumePort
+import com.mg4.volumelock.core.volume.StepPlan
+import com.mg4.volumelock.core.volume.StepResult
+import com.mg4.volumelock.core.volume.VolumeStep
 
 /**
  * audioext 音量通道：CoreServiceManager -> IBinderPool -> IVolumeService。
@@ -188,7 +191,7 @@ class VolumeChannel(
         handler.postDelayed({ connect() }, RETRY_MS)
     }
 
-    // ---- MediaVolumePort：读与写排在同一段通道线程里，中间插不进第二拍 ----
+    // ---- MediaVolumePort：读、算、写排在同一段通道线程里，中间插不进第二拍 ----
 
     /** 媒体组范围（tx4 / tx3），握手后读一次。只在通道线程调用。 */
     private fun readBounds() {
@@ -196,17 +199,43 @@ class VolumeChannel(
         boundsMax = readIntBlocking(GROUP_MEDIA, 3, 30)
     }
 
-    override fun onChannelThread(block: () -> Unit) {
-        handler.post(block)
+    override fun step(direction: Int, onResult: (StepResult) -> Unit) {
+        handler.post {
+            // 到头了就是 null：不写、不记事件，也就不回报
+            runStep(direction)?.let(onResult)
+        }
     }
 
-    override fun read(): MediaLevel? {
+    override fun sample(onResult: (StepResult) -> Unit) {
+        handler.post {
+            // 读不到就不回报：通道没了这件事由就绪/错误回调说，
+            // 别在这里编一条「本次按键未生效」——这次根本没有按键。
+            readMediaLevel()?.let { level -> onResult(StepResult.Refreshed(level)) }
+        }
+    }
+
+    /** 一次步进全在这一段通道线程里：读 → plan → 写 → 结果。 */
+    private fun runStep(direction: Int): StepResult? {
+        val current = readMediaLevel()
+        return when (val plan = VolumeStep.plan(current, direction)) {
+            StepPlan.NoChannel -> StepResult.Unavailable
+            StepPlan.NoChange -> null
+            is StepPlan.Write -> {
+                if (writeVolumeBlocking(GROUP_MEDIA, plan.next)) {
+                    StepResult.Applied(plan.from, plan.from.copy(value = plan.next))
+                } else {
+                    StepResult.WriteFailed(plan.from, plan.next)
+                }
+            }
+        }
+    }
+
+    /** 读一次媒体组：值 + 车机上报的范围；读不到返回 null。只在通道线程调用。 */
+    private fun readMediaLevel(): MediaLevel? {
         val level = readVolumeBlocking(GROUP_MEDIA)
         if (level < 0) return null
         return MediaLevel(level, boundsMin, boundsMax)
     }
-
-    override fun write(value: Int): Boolean = writeVolumeBlocking(GROUP_MEDIA, value)
 
     private fun readIntBlocking(group: Int, transaction: Int, fallback: Int): Int {
         val v = volume ?: return fallback

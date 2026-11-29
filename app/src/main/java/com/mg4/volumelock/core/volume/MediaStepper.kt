@@ -3,11 +3,11 @@ package com.mg4.volumelock.core.volume
 import kotlinx.coroutines.CoroutineScope
 
 /**
- * 媒体音量步进：一次按键对媒体组做的事，全在这里。
+ * 媒体音量步进：短按走一步、长按连调，结果统一经 [Observer] 吐出。
  *
- * 对外只有四个动作（[step] / [startRamp] / [stopRamp] / [refresh]），结果统一经
- * [Observer.onStep] 一条回调吐出。调用方不需要知道「先读再写」的顺序，也拿不到
- * 中间值——读与写在同一个通道事务里完成（见 [MediaVolumePort]），两拍按键插不进来。
+ * 对外只有四个动作（[step] / [startRamp] / [stopRamp] / [refresh]）。读、算、写都在端口里
+ * 一次做完（见 [MediaVolumePort]），本类碰不到媒体组、也拿不到中间值——它只管节奏
+ * （连调多久一拍），外加给结果贴上「这一拍是不是连调」的标记。
  */
 class MediaStepper(
     private val port: MediaVolumePort,
@@ -17,7 +17,7 @@ class MediaStepper(
 ) {
 
     fun interface Observer {
-        fun onStep(result: StepResult)
+        fun onStep(result: StepResult, ramping: Boolean)
     }
 
     private val ramp = VolumeRamp(intervalMs = rampIntervalMs) { direction ->
@@ -35,27 +35,10 @@ class MediaStepper(
 
     /** 通道刚就绪：把真实音量推给界面。 */
     fun refresh() {
-        port.onChannelThread {
-            val level = port.read() ?: return@onChannelThread
-            observer.onStep(StepResult.Refreshed(level))
-        }
+        port.sample { result -> observer.onStep(result, ramping = false) }
     }
 
     private fun step(direction: Int, ramping: Boolean) {
-        port.onChannelThread {
-            val current = port.read()
-            if (current == null) {
-                observer.onStep(StepResult.Unavailable(ramping))
-                return@onChannelThread
-            }
-            val next = VolumeStep.next(current.value, direction, current.min, current.max)
-            // 到头了：不写、不记事件
-            if (next == current.value) return@onChannelThread
-            if (port.write(next)) {
-                observer.onStep(StepResult.Applied(current, current.copy(value = next), ramping))
-            } else {
-                observer.onStep(StepResult.WriteFailed(current, next, ramping))
-            }
-        }
+        port.step(direction) { result -> observer.onStep(result, ramping) }
     }
 }

@@ -158,18 +158,18 @@ class VolumeKeyService : Service() {
     }
 
     /** 步进结果只在这里落成界面读数与事件；别处不写媒体音量。 */
-    private val stepObserver = MediaStepper.Observer { result ->
+    private val stepObserver = MediaStepper.Observer { result, ramping ->
         when (result) {
             is StepResult.Applied -> {
                 state.mediaLevel.value = result.to
-                logStore.log(LogEvent.Stepped(result.from.value, result.to.value, result.ramping))
+                logStore.log(LogEvent.Stepped(result.from.value, result.to.value, ramping))
             }
 
             is StepResult.WriteFailed -> logStore.log(
-                LogEvent.WriteRejected(result.from.value, result.attempted, result.ramping),
+                LogEvent.WriteRejected(result.from.value, result.attempted, ramping),
             )
 
-            is StepResult.Unavailable -> logStore.log(LogEvent.ChannelUnavailable(result.ramping))
+            StepResult.Unavailable -> logStore.log(LogEvent.ChannelUnavailable(ramping))
 
             is StepResult.Refreshed -> state.mediaLevel.value = result.level
         }

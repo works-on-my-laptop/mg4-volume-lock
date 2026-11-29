@@ -1,20 +1,19 @@
 package com.mg4.volumelock.core.volume
 
 /**
- * 媒体音量通道（端口）。
+ * 媒体组端口：调用方只有「走一步」和「读一次」两个动作，拿不到裸的读与写。
  *
- * 实现方保证：[onChannelThread] 里的整段代码在同一条通道线程上完整跑完，
- * 期间不会有另一拍按键或另一段读写插进来——步进的「读 → 算 → 写」因此是原子的。
- * [onChannelThread] 之外的调用不做线程保证。
+ * 实现方保证：一次 [step] 的「读 → 按 [VolumeStep.plan] 决定写不写 → 写」在同一段通道事务里
+ * 跑完，中间插不进第二拍按键。所以「两拍按键读到同一个旧值」这种事从结构上就发生不了，
+ * 不再靠调用方记得把读和写排进同一段。
+ *
+ * [onResult] 跑在实现方的线程上：不要在里面做耗时的事，也不要阻塞。
  */
 interface MediaVolumePort {
 
-    /** 把一段活排到通道线程，整段执行完才轮到下一段。 */
-    fun onChannelThread(block: () -> Unit)
+    /** 走一步。[onResult] 只在真有事发生时调用（写了、写失败、或通道读不到）；到头了就不回报。 */
+    fun step(direction: Int, onResult: (StepResult) -> Unit)
 
-    /** 读一次媒体组：当前值 + 范围。null 表示通道不可用。只在通道线程调用。 */
-    fun read(): MediaLevel?
-
-    /** 写一次媒体组，返回是否写成功。只在通道线程调用。 */
-    fun write(value: Int): Boolean
+    /** 只读一次，用于通道刚就绪时刷新界面读数。读不到就不回报（通道没了由就绪/错误回调负责说）。 */
+    fun sample(onResult: (StepResult) -> Unit)
 }
