@@ -220,6 +220,7 @@ private fun SwitchCard(
 private fun HelpCard(modifier: Modifier = Modifier, scrollBody: Boolean = false) {
     val hints = listOf(
         "开启后，方向盘右侧滚轮只调媒体音量。",
+        "开启后按音量键不再出现音量条，是正常现象。",
         "导航音量不会被改动，导航播报时也一样。",
         "首次安装默认关闭；开启状态会记住，下次开机自动生效。",
     )
