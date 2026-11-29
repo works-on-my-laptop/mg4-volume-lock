@@ -5,7 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import com.mg4.volumelock.core.log.LogEvent
+import com.mg4.volumelock.core.log.LogRecord
 import com.mg4.volumelock.core.state.LockState
 import com.mg4.volumelock.core.state.ThemeMode
 import com.mg4.volumelock.core.volume.MediaLevel
@@ -26,7 +26,7 @@ class VolumeLockViewModel(
     val lockState: StateFlow<LockState> = appState.lockState
     val enabled: StateFlow<Boolean> = appState.enabled
     val mediaLevel: StateFlow<MediaLevel?> = appState.mediaLevel
-    val events: StateFlow<List<LogEvent>> = appState.events
+    val events: StateFlow<List<LogRecord>> = appState.events
 
     val themeMode: StateFlow<ThemeMode> = settings.themeMode.stateIn(
         scope = viewModelScope,

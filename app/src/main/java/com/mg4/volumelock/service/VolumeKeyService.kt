@@ -15,7 +15,7 @@ import com.mg4.volumelock.core.key.KeyEventPolicy
 import com.mg4.volumelock.core.key.KeyIntent
 import com.mg4.volumelock.core.key.KeyPress
 import com.mg4.volumelock.core.log.LogEvent
-import com.mg4.volumelock.core.state.LockState
+import com.mg4.volumelock.core.state.TakeoverState
 import com.mg4.volumelock.core.volume.MediaStepper
 import com.mg4.volumelock.core.volume.StepResult
 import com.mg4.volumelock.data.AppState
@@ -29,7 +29,10 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
 /**
- * 前台服务：持有音量通道与按键客户端，把「消费按键 → 只写媒体组」串起来。
+ * 前台服务：只做 Android 生命周期与接线——起来、绑通道、绑按键回调、关机。
+ *
+ * 判断「归不归我们管」交给 [TakeoverState]，步进交给 [MediaStepper]，文案交给 [EventLogStore]；
+ * 本类自己不再持有开关、不推界面状态、不拼日志文案。
  *
  * 行为不变量：只写 groupId=1、flags=0、回调零 IO、通道异常静默回落。
  */
@@ -40,7 +43,6 @@ class VolumeKeyService : Service() {
         private const val NOTIFICATION_ID = 1001
 
         private const val ACTION_START = "com.mg4.volumelock.action.START"
-        private const val ACTION_STOP = "com.mg4.volumelock.action.STOP"
         private const val ACTION_SET_ENABLED = "com.mg4.volumelock.action.SET_ENABLED"
         private const val EXTRA_ENABLED = "enabled"
 
@@ -67,12 +69,10 @@ class VolumeKeyService : Service() {
     private lateinit var settings: SettingsRepository
     private lateinit var logStore: EventLogStore
     private lateinit var state: AppState
+    private lateinit var takeover: TakeoverState
     private lateinit var channel: VolumeChannel
     private lateinit var input: InputExtClient
     private lateinit var stepper: MediaStepper
-
-    @Volatile private var enabled = false
-    @Volatile private var everReady = false
 
     override fun onCreate() {
         super.onCreate()
@@ -80,6 +80,7 @@ class VolumeKeyService : Service() {
         settings = container.settings
         logStore = container.logStore
         state = container.state
+        takeover = container.takeover
 
         createNotificationChannel()
         startForeground(NOTIFICATION_ID, buildNotification())
@@ -92,12 +93,12 @@ class VolumeKeyService : Service() {
         )
         input = InputExtClient(
             context = this,
-            consumeDecider = { enabled && channel.isReady },
+            consumeDecider = { takeover.shouldConsume },
             onKey = ::onKeyPress,
             listener = inputListener,
         )
 
-        logStore.log(LogEvent.KIND_SERVICE, "服务启动", "前台服务已创建")
+        logStore.log(LogEvent.ServiceRunning(running = true))
         channel.start()
         input.start()
 
@@ -108,7 +109,6 @@ class VolumeKeyService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            ACTION_STOP -> stopSelf()
             ACTION_SET_ENABLED -> {
                 val value = intent.getBooleanExtra(EXTRA_ENABLED, false)
                 scope.launch {
@@ -128,28 +128,20 @@ class VolumeKeyService : Service() {
         runCatching { input.shutdown() }
         runCatching { channel.shutdown() }
         scope.cancel()
-        logStore.log(LogEvent.KIND_SERVICE, "服务停止")
+        logStore.log(LogEvent.ServiceRunning(running = false))
         super.onDestroy()
     }
 
     // ---------- 开关 ----------
 
     private fun applyEnabled(value: Boolean) {
-        if (state.enabled.value == value && this.enabled == value) return
-        enabled = value
-        state.enabled.value = value
+        if (takeover.enabled.value == value) return
+        takeover.setEnabled(value)
         // 开关关闭 = 立刻停连调：不能等抬起（注销后那条 UP 永远不会来）
         if (!value) stepper.stopRamp()
         input.setEnabled(value)
-        state.lockState.value = when {
-            !value -> LockState.OFF
-            channel.isReady -> LockState.ACTIVE
-            everReady -> LockState.CHANNEL_DOWN
-            else -> LockState.CONNECTING
-        }
-        logStore.log(LogEvent.KIND_SWITCH, if (value) "开关打开" else "开关关闭", "按键${if (value) "由本应用接管" else "交还原厂"}")
+        logStore.log(LogEvent.Switched(on = value))
         refreshNotification()
-        updateEvents()
     }
 
     // ---------- 按键 ----------
@@ -165,81 +157,48 @@ class VolumeKeyService : Service() {
         }
     }
 
-    /** 步进结果只在这里落成界面状态与日志；别处不写 mediaLevel。 */
+    /** 步进结果只在这里落成界面读数与事件；别处不写媒体音量。 */
     private val stepObserver = MediaStepper.Observer { result ->
         when (result) {
             is StepResult.Applied -> {
                 state.mediaLevel.value = result.to
-                logStore.log(
-                    kind = if (result.ramping) LogEvent.KIND_RAMP else LogEvent.KIND_KEY_STEP,
-                    message = "音量 ${result.from.value} → ${result.to.value}（媒体）",
-                    detail = if (result.ramping) "长按连调" else "短按 · 步长 1",
-                )
+                logStore.log(LogEvent.Stepped(result.from.value, result.to.value, result.ramping))
             }
 
             is StepResult.WriteFailed -> logStore.log(
-                kind = if (result.ramping) LogEvent.KIND_RAMP else LogEvent.KIND_KEY_STEP,
-                message = "音量 ${result.from.value} → ${result.attempted} 写入失败（媒体）",
-                detail = "车机没接受，界面保持 ${result.from.value}",
-                error = true,
+                LogEvent.WriteRejected(result.from.value, result.attempted, result.ramping),
             )
 
-            is StepResult.Unavailable -> logStore.log(
-                kind = LogEvent.KIND_CHANNEL,
-                message = "音量通道不可用，本次按键未生效",
-                detail = if (result.ramping) "长按连调" else "短按",
-                error = true,
-            )
+            is StepResult.Unavailable -> logStore.log(LogEvent.ChannelUnavailable(result.ramping))
 
             is StepResult.Refreshed -> state.mediaLevel.value = result.level
         }
-        updateEvents()
     }
 
     // ---------- 通道 / 输入回调 ----------
 
     private val channelListener = object : VolumeChannel.Listener {
         override fun onReadyChanged(ready: Boolean) {
-            everReady = everReady || ready
-            state.lockState.value = when {
-                !enabled -> LockState.OFF
-                ready -> LockState.ACTIVE
-                else -> LockState.CHANNEL_DOWN
-            }
+            if (ready) takeover.markReady() else takeover.markLost()
             if (ready) stepper.refresh()
-            logStore.log(
-                LogEvent.KIND_CHANNEL,
-                if (ready) "音量通道就绪" else "音量通道断开，按键回落原厂",
-                error = !ready,
-            )
+            logStore.log(LogEvent.ChannelChanged(ready))
             refreshNotification()
-            updateEvents()
         }
 
         override fun onError(message: String) {
-            logStore.log(LogEvent.KIND_CHANNEL, "通道错误", message, error = true)
-            updateEvents()
+            takeover.markFailed()
+            logStore.log(LogEvent.ChannelError(message))
         }
     }
 
     private val inputListener = object : InputExtClient.Listener {
         override fun onRegisteredChanged(registered: Boolean) {
-            logStore.log(
-                LogEvent.KIND_CHANNEL,
-                if (registered) "按键回调已注册" else "按键回调已注销",
-                "codes=512,513",
-            )
-            updateEvents()
+            logStore.log(LogEvent.KeyCallbackChanged(registered))
         }
 
         override fun onError(message: String) {
-            logStore.log(LogEvent.KIND_CHANNEL, "按键通道错误", message, error = true)
-            updateEvents()
+            logStore.log(LogEvent.KeyChannelError(message))
         }
-    }
-
-    private fun updateEvents() {
-        state.events.value = logStore.snapshot()
     }
 
     // ---------- 通知 ----------
@@ -254,7 +213,7 @@ class VolumeKeyService : Service() {
         NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_lock_silent_mode_off)
             .setContentTitle("音量锁")
-            .setContentText(if (enabled) "已开启 · 只调媒体音量" else "已关闭 · 按键为原厂行为")
+            .setContentText(if (takeover.enabled.value) "已开启 · 只调媒体音量" else "已关闭 · 按键为原厂行为")
             .setOngoing(true)
             .build()
 

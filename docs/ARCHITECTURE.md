@@ -29,7 +29,7 @@ ui/        Compose 界面：只读 AppState 的 StateFlow，不碰 Binder/Parcel
 service/   前台服务（持有通道与按键客户端）、开机接收器
 android/   车机 Binder 适配：按键回调注册、音量通道客户端
 data/      DataStore 设置、事件日志（JSONL）、进程内 AppState
-core/      纯 Kotlin：按键判定、音量步进（读-算-写 + 连调）、日志编码（可 JVM 单测）
+core/      纯 Kotlin：按键判定、接管状态、音量步进（读-算-写 + 连调）、事件与文案（可 JVM 单测）
 di/        手写 AppContainer
 ```
 
@@ -48,16 +48,25 @@ di/        手写 AppContainer
 
 连调用协程 `delay` 实现，测试里用虚拟时间推进。**短按与连调都由 `core/volume/MediaStepper` 驱动**：服务的 `onKeyPress` 只把 `KeyIntent` 转给它，不再自己读-算-写。
 
-## 5 消费判定
+## 5 消费判定与界面状态
+
+这两个答案由同一个模块给出：`core/state/TakeoverState`。它只收事实（开关、通道就绪、是否曾经就绪、是否失败过），自己推出结论；服务与界面都不再各自算。
 
 ```
 shouldConsume = 开关打开 && 音量通道就绪
 ```
 
+| 开关 | 通道 | 界面状态 |
+|---|---|---|
+| 关 | 任意 | 已关闭（按键为原厂行为） |
+| 开 | 就绪 | 已生效 |
+| 开 | 未就绪，此前就绪过或失败过 | 通道异常（按键已回落原厂） |
+| 开 | 未就绪，还没试过 | 连接中 |
+
 - `true`：回调返回 true，厂商服务收不到事件，由本 App 写音量；
 - `false`：返回 false，事件继续下发，**按键回到原厂行为**（含原厂音量条）。
 
-回调里只读这个瞬时布尔值，**不做 IO、不阻塞**。只有判定为消费时才把事件转交后台；判定为不消费就什么都不做——回包 false，事件照常交给原厂。
+回调里只读 `shouldConsume` 这个瞬时快照，**不做 IO、不阻塞**。只有判定为消费时才把事件转交后台；判定为不消费就什么都不做——回包 false，事件照常交给原厂。
 
 ## 6 音量通道
 
@@ -85,9 +94,11 @@ shouldConsume = 开关打开 && 音量通道就绪
 
 ## 9 日志
 
-- logcat + JSONL（`files/logs/events-yyyyMMdd.jsonl`，按天分文件；单文件超 2 MB 时轮转，保留最近 7 天且总量不超过 5 MB，超出按最旧删除）。
-- 界面「最近事件」读内存环形缓冲，最多 50 条；错误事件用 error 色。
-- 事件类型：按键步进、连调、通道状态、服务启停、开关切换。
+- 调用方只描述事实（`core/log/LogEvent`，例如「步进 12→13」），文案由 `core/log/EventText` 一处渲染成 `LogRecord`；界面与 JSONL 吃同一份结果，不会两边不一致。新增一种事件时编译器会逼着补齐渲染。
+- logcat + JSONL（`files/logs/events-yyyyMMdd.jsonl`，按天分文件；单文件超 2 MB 时轮转，保留最近 7 天且总量不超过 5 MB，超出按最旧删除）。错误事件走 `Log.e`，其余走 `Log.i`。
+- 磁盘上的 `kind` 保持历史写法（`key_step` / `ramp` / `channel` / `service` / `switch`）：只许新增种类，不许改旧值，否则旧日志对不上。
+- 界面「最近事件」直接订阅 `EventLogStore.events`：记一条就更新，没有「记得再推一次快照」这回事。最多 50 条；错误事件用 error 色。
+- 事件种类：按键步进、连调、通道就绪/断开/错误、按键回调注册、服务启停、开关切换、开机自启决策。
 
 ## 10 线程模型
 

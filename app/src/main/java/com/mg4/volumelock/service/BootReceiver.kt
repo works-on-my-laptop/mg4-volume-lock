@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import com.mg4.volumelock.App
+import com.mg4.volumelock.core.log.LogEvent
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 
@@ -18,11 +19,7 @@ class BootReceiver : BroadcastReceiver() {
 
         val app = context.applicationContext as? App ?: return
         val enabled = runBlocking { app.container.settings.enabled.first() }
-        app.container.logStore.log(
-            kind = "service",
-            message = if (enabled) "开机自启：开关为开" else "开机不自启：开关为关或未设置",
-            detail = "action=$action",
-        )
+        app.container.logStore.log(LogEvent.BootDecision(autoStart = enabled, action = action.orEmpty()))
         if (enabled) VolumeKeyService.start(context)
     }
 }

@@ -5,17 +5,17 @@ import org.junit.Test
 
 class RecentEventsTest {
 
-    private fun event(i: Int) = LogEvent(i.toLong(), LogEvent.KIND_KEY_STEP, "e$i")
+    private fun record(i: Int) = LogRecord(i.toLong(), LogKind.KEY_STEP, "e$i")
 
     @Test
     fun keepsOnlyLatestWithinCapacity() {
         val recent = RecentEvents(capacity = 3)
-        repeat(5) { recent.add(event(it)) }
-        assertEquals(listOf(event(2), event(3), event(4)), recent.snapshot())
+        repeat(5) { recent.add(record(it)) }
+        assertEquals(listOf(record(2), record(3), record(4)), recent.snapshot())
     }
 
     @Test
     fun emptyByDefault() {
-        assertEquals(emptyList<LogEvent>(), RecentEvents(50).snapshot())
+        assertEquals(emptyList<LogRecord>(), RecentEvents(50).snapshot())
     }
 }

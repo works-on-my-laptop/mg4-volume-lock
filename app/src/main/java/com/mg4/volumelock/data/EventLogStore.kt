@@ -3,10 +3,15 @@ package com.mg4.volumelock.data
 import android.content.Context
 import android.util.Log
 import com.mg4.volumelock.core.log.EventCodec
-import com.mg4.volumelock.core.log.LogFileInfo
-import com.mg4.volumelock.core.log.LogRetention
+import com.mg4.volumelock.core.log.EventText
 import com.mg4.volumelock.core.log.LogEvent
+import com.mg4.volumelock.core.log.LogFileInfo
+import com.mg4.volumelock.core.log.LogRecord
+import com.mg4.volumelock.core.log.LogRetention
 import com.mg4.volumelock.core.log.RecentEvents
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import okio.buffer
 import okio.sink
 import java.io.File
@@ -16,8 +21,10 @@ import java.util.Locale
 import java.util.concurrent.Executors
 
 /**
- * 事件日志：logcat(E) + JSONL（按天文件，2MB 轮转）+ 界面用的最近 50 条环形缓冲。
- * 编码走 EventCodec（kotlinx.serialization JSON tree），不手写转义。
+ * 事件日志：一份渲染结果，三处落地——界面最近 50 条、logcat、JSONL（按天文件，2MB 轮转）。
+ *
+ * 调用方只说「发生了什么」（[LogEvent]），文案由 [EventText] 统一渲染；记完就更新
+ * [events]，界面直接订阅，**没有人需要记得再推一次快照**。
  */
 class EventLogStore(private val context: Context) {
 
@@ -27,29 +34,31 @@ class EventLogStore(private val context: Context) {
     }
 
     private val recent = RecentEvents(50)
+    private val _events = MutableStateFlow<List<LogRecord>>(emptyList())
+
+    /** 最近事件（旧 → 新）：记一条就变，界面直接订阅。 */
+    val events: StateFlow<List<LogRecord>> = _events.asStateFlow()
+
     private val io = Executors.newSingleThreadExecutor { r -> Thread(r, "vlock-log") }
     private val dayFormat = SimpleDateFormat("yyyyMMdd", Locale.US)
     @Volatile private var lastPruneAt = 0L
 
-    fun log(kind: String, message: String, detail: String? = null, error: Boolean = false) {
-        val event = LogEvent(System.currentTimeMillis(), kind, message, detail, error)
-        recent.add(event)
-        if (error) {
-            Log.e(TAG, "$kind: $message${detail?.let { " | $it" } ?: ""}")
-        } else {
-            Log.e(TAG, "$kind: $message${detail?.let { " | $it" } ?: ""}")
-        }
-        io.execute { append(event) }
+    fun log(event: LogEvent) {
+        val record = EventText.render(event, System.currentTimeMillis())
+        recent.add(record)
+        _events.value = recent.snapshot()
+        val line = "${record.kind.stored}: ${record.message}" + (record.detail?.let { " | $it" } ?: "")
+        // 一律用 Log.e：车机把全局日志级别压到 Error（persist.log.tag=E），Info/Debug 会被丢掉。别改成 Log.i。
+        Log.e(TAG, line)
+        io.execute { append(record) }
     }
 
-    fun snapshot(): List<LogEvent> = recent.snapshot()
-
-    private fun append(event: LogEvent) {
+    private fun append(record: LogRecord) {
         runCatching {
             val dir = File(context.filesDir, "logs").apply { mkdirs() }
-            val file = File(dir, "events-${dayFormat.format(Date(event.ts))}.jsonl")
+            val file = File(dir, "events-${dayFormat.format(Date(record.ts))}.jsonl")
             if (LogRetention.shouldRotate(file.length())) file.delete()
-            file.sink(append = true).buffer().use { it.writeUtf8(EventCodec.encode(event)) }
+            file.sink(append = true).buffer().use { it.writeUtf8(EventCodec.encode(record)) }
             pruneIfDue(dir)
         }
     }

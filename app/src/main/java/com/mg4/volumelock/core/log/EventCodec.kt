@@ -14,19 +14,19 @@ object EventCodec {
 
     private val json = Json { ignoreUnknownKeys = true }
 
-    fun encode(event: LogEvent): String = buildJsonObject {
-        put("ts", JsonPrimitive(event.ts))
-        put("kind", JsonPrimitive(event.kind))
-        put("msg", JsonPrimitive(event.message))
-        event.detail?.let { put("detail", JsonPrimitive(it)) }
-        if (event.error) put("error", JsonPrimitive(true))
+    fun encode(record: LogRecord): String = buildJsonObject {
+        put("ts", JsonPrimitive(record.ts))
+        put("kind", JsonPrimitive(record.kind.stored))
+        put("msg", JsonPrimitive(record.message))
+        record.detail?.let { put("detail", JsonPrimitive(it)) }
+        if (record.error) put("error", JsonPrimitive(true))
     }.toString() + "\n"
 
-    fun decode(line: String): LogEvent? = runCatching {
+    fun decode(line: String): LogRecord? = runCatching {
         val obj = json.parseToJsonElement(line).jsonObject
-        LogEvent(
+        LogRecord(
             ts = obj["ts"]?.jsonPrimitive?.long ?: return null,
-            kind = obj["kind"]?.jsonPrimitive?.contentOrNull ?: return null,
+            kind = LogKind.fromStored(obj["kind"]?.jsonPrimitive?.contentOrNull) ?: return null,
             message = obj["msg"]?.jsonPrimitive?.contentOrNull ?: "",
             detail = obj["detail"]?.jsonPrimitive?.contentOrNull,
             error = obj["error"]?.jsonPrimitive?.booleanOrNull ?: false,

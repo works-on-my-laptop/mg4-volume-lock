@@ -52,7 +52,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.mg4.volumelock.core.log.LogEvent
+import com.mg4.volumelock.core.log.LogRecord
 import com.mg4.volumelock.core.state.LockState
 import com.mg4.volumelock.core.state.ThemeMode
 import com.mg4.volumelock.core.volume.MediaLevel
@@ -309,7 +309,7 @@ private val timeFormat = SimpleDateFormat("HH:mm:ss", Locale.US)
 
 @Composable
 private fun LogCard(
-    events: List<LogEvent>,
+    events: List<LogRecord>,
     lockState: LockState,
     modifier: Modifier = Modifier,
 ) {
@@ -352,7 +352,7 @@ private fun LogCard(
 }
 
 @Composable
-private fun LogListScrollable(events: List<LogEvent>, modifier: Modifier = Modifier) {
+private fun LogListScrollable(events: List<LogRecord>, modifier: Modifier = Modifier) {
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val ordered = events // 旧 → 新
@@ -428,7 +428,7 @@ private fun VerticalScrollbar(
 }
 
 @Composable
-private fun LogRow(event: LogEvent) {
+private fun LogRow(event: LogRecord) {
     Column(modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
