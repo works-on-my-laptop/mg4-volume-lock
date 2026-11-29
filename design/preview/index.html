@@ -138,12 +138,10 @@
   .help-list li{display:flex;gap:10px;font-size:14px;line-height:20px;letter-spacing:.25px;color:var(--on-surface)}
   .help-list li::before{content:"";flex:0 0 auto;width:6px;height:6px;margin-top:7px;border-radius:50%;background:var(--primary)}
   .help-sep{margin:20px 0 0;border:0;border-top:1px solid var(--outline-variant)}
-  .help-note{margin-top:auto;padding-top:16px;font-size:12px;line-height:16px;letter-spacing:.4px;color:var(--on-surface-variant)}
   /* ===== 矮窗口（低配小屏车机）：左列整列滚动，说明卡保持完整高度，避免被压扁 ===== */
   @container (max-height: 800px){
     .col--left{overflow-y:auto}
     .card--help{flex:0 0 auto;overflow:visible}
-    .help-note{margin-top:16px;padding-top:0}
   }
   /* TextButton（40dp 视觉高，M3 默认外观） */
   .btn.text{height:40px;padding:0 12px;border:0;border-radius:20px;background:transparent;
@@ -161,7 +159,6 @@
   .about-row{display:flex;gap:24px}
   .about-label{flex:0 0 88px;font-size:12px;line-height:20px;letter-spacing:.5px;color:var(--on-surface-variant)}
   .about-value{font-size:14px;line-height:20px;letter-spacing:.25px;color:var(--on-surface);word-break:break-all}
-  .about-note{font-size:12px;line-height:16px;letter-spacing:.4px;color:var(--on-surface-variant)}
   .dialog .actions{display:flex;justify-content:flex-end}
 </style>
 </head>
@@ -244,7 +241,6 @@
                 <li>系统 OTA 后若通道失效，功能会静默回落到原厂行为。</li>
               </ul>
             </div>
-            <div class="help-note">每次按键与通道状态都会记进「最近事件」。</div>
           </section>
         </div>
 
@@ -276,7 +272,6 @@
             <div class="about-row"><span class="about-label">开源许可</span><span class="about-value">MIT</span></div>
             <div class="about-row"><span class="about-label">仓库</span><span class="about-value mono">https://github.com/works-on-my-laptop/mg4-volume-lock</span></div>
           </div>
-          <div class="about-note">个人项目，风险自担；不接受 PR，Issue 不保证回复。</div>
           <div class="actions"><button class="btn text" id="closeAbout">关闭</button></div>
         </div>
       </div>

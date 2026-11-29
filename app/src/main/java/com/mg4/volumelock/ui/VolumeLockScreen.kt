@@ -243,7 +243,7 @@ private fun HelpCard(modifier: Modifier = Modifier, scrollBody: Boolean = false)
             Text("使用说明", style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(16.dp))
             if (scrollBody) {
-                // 基准窗口：正文在卡内滚动，标题与底部提示固定
+                // 基准窗口：正文在卡内滚动，标题固定
                 Column(
                     modifier = Modifier
                         .weight(1f)
@@ -254,12 +254,6 @@ private fun HelpCard(modifier: Modifier = Modifier, scrollBody: Boolean = false)
             } else {
                 HelpSections(hints, limits)
             }
-            Text(
-                text = "每次按键与通道状态都会记进「最近事件」。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 16.dp),
-            )
         }
     }
 }

@@ -31,12 +31,6 @@ fun AboutDialog(onDismiss: () -> Unit) {
                 AboutRow("提交", BuildConfig.GIT_COMMIT, mono = true)
                 AboutRow("开源许可", stringResource(R.string.about_license))
                 AboutRow("仓库", stringResource(R.string.about_repo), mono = true)
-                Text(
-                    text = "个人项目，风险自担；不接受 PR，Issue 不保证回复。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 16.dp),
-                )
             }
         },
         confirmButton = {
