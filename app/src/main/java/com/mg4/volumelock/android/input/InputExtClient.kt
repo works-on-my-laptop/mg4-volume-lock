@@ -17,7 +17,7 @@ import com.mg4.volumelock.core.key.KeyPress
  *
  * 关键约束：
  *  - 回调里必须极快 return，消费判定用 [consumeDecider] 的瞬时快照；
- *  - 事件体只做转换并转交 [onKey]（应再 post 到后台）；
+ *  - 判定为消费时才把事件体转交 [onKey]（再 post 到后台）；不消费就不动，交还原厂；
  *  - inputext 不注入 repeat，长按只有一条 flags=128 的 DOWN。
  */
 class InputExtClient(
@@ -168,7 +168,7 @@ class InputExtClient(
                     data.enforceInterface(D_CB)
                     val event = if (data.readInt() != 0) KeyEvent.CREATOR.createFromParcel(data) else null
                     val eat = consumeDecider()
-                    if (event != null) {
+                    if (eat && event != null) {
                         val press = KeyPress(
                             code = event.keyCode,
                             action = event.action,
