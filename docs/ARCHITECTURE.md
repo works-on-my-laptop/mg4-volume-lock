@@ -29,7 +29,7 @@ ui/        Compose 界面：只读 AppState 的 StateFlow，不碰 Binder/Parcel
 service/   前台服务（持有通道与按键客户端）、开机接收器
 android/   车机 Binder 适配：按键回调注册、音量通道客户端
 data/      DataStore 设置、事件日志（JSONL）、进程内 AppState
-core/      纯 Kotlin：按键判定、连调状态机、步进钳制、日志编码（可 JVM 单测）
+core/      纯 Kotlin：按键判定、音量步进（读-算-写 + 连调）、日志编码（可 JVM 单测）
 di/        手写 AppContainer
 ```
 
@@ -46,7 +46,7 @@ di/        手写 AppContainer
 | 抬起 | 停止连调 |
 | 其它按键 | 忽略 |
 
-连调用协程 `delay` 实现，测试里用虚拟时间推进。
+连调用协程 `delay` 实现，测试里用虚拟时间推进。**短按与连调都由 `core/volume/MediaStepper` 驱动**：服务的 `onKeyPress` 只把 `KeyIntent` 转给它，不再自己读-算-写。
 
 ## 5 消费判定
 
@@ -57,7 +57,7 @@ shouldConsume = 开关打开 && 音量通道就绪
 - `true`：回调返回 true，厂商服务收不到事件，由本 App 写音量；
 - `false`：返回 false，事件继续下发，**按键回到原厂行为**（含原厂音量条）。
 
-回调里只读这个瞬时布尔值并把事件转交后台，**不做 IO、不阻塞**。
+回调里只读这个瞬时布尔值，**不做 IO、不阻塞**。只有判定为消费时才把事件转交后台；判定为不消费就什么都不做——回包 false，事件照常交给原厂。
 
 ## 6 音量通道
 
@@ -65,6 +65,8 @@ shouldConsume = 开关打开 && 音量通道就绪
 - 只写**媒体组**；导航组只读不写。
 - 写接口的 `flags` 恒为 0（同步直写）。另一个分支是异步 UI 路径，实测无音量条且读回滞后，不用。
 - binder 死亡/服务重启：`linkToDeath` + 3 秒重连；重连期间视为通道未就绪，按键自动回落原厂。
+- 一次步进的「读当前值 → 钳制 → 写回」在**同一个通道事务**内完成（`MediaVolumePort.onChannelThread`），两拍按键不会读到同一个旧值；媒体组 min/max 只在握手成功时读一次（tx4 / tx3），之后复用。
+- 写入失败不更新界面数值：界面与日志都取 `StepResult`，写失败只记一条错误事件，显示值仍停在上次真正生效的读数。
 
 ## 7 开关与持久化
 
@@ -92,7 +94,7 @@ shouldConsume = 开关打开 && 音量通道就绪
 | 线程 | 职责 |
 |---|---|
 | binder 回调线程 | 读消耗判定、转换事件、立刻返回 |
-| 通道/输入 两个 HandlerThread | 绑服务、注册回调、读写音量 |
+| 通道/输入 两个 HandlerThread | 绑服务、注册回调；通道线程上一整段步进（读-算-写）不可插入 |
 | 协程（Default） | DataStore 收集、连调定时、日志落盘 |
 | 主线程 | 只跑 Compose |
 

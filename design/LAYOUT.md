@@ -25,13 +25,15 @@ TopAppBar 64dp（标题 titleLarge「音量锁」；右侧 actions：主题三�
 │   titleMedium + 状态 bodyMedium       │ │   titleMedium + labelSmall「共 N 条」│
 │   Switch（主操作，右对齐）             │ │   ── 分隔线 ──                    │
 │   当前媒体音量（仅开启时显示）          │ │   LazyColumn 卡片内滚动 + 4dp 细条 │
-│     labelSmall + 数值 24/32 + /30     │ │   行间 HorizontalDivider          │
+│     labelSmall + 数值 24/32 + /上限   │ │   行间 HorizontalDivider          │
 │                                       │ │   FilledTonalButton「回到最新」    │
 │ Card「使用说明」（吃满剩余高度）        │ │   （滚动离开底部时出现）           │
 │   使用提示 3 条 / 分隔线 / 边界 4 条   │ │                                   │
 │   footer note 贴底                     │ │                                   │
 └───────────────────────────────────────┘ └───────────────────────────────────┘
 ```
+
+「当前媒体音量」的分母是车机上报的上限（MG4 实测 30），读不到就只显示数值，不写死一个 30。
 
 容器色（全部取自 M3 color role）：
 
