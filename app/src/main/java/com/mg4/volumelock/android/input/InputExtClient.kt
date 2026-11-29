@@ -11,6 +11,7 @@ import android.os.IBinder
 import android.os.Parcel
 import android.view.KeyEvent
 import com.mg4.volumelock.core.key.KeyPress
+import com.mg4.volumelock.core.key.VolumeKeySource
 
 /**
  * 车机 inputextservice 客户端：注册方向盘 512/513，优先级 0x6000000（严格高于 poly 的 0x5000000）。
@@ -25,7 +26,7 @@ class InputExtClient(
     private val consumeDecider: () -> Boolean,
     private val onKey: (KeyPress) -> Unit,
     private val listener: Listener,
-) {
+) : VolumeKeySource {
 
     interface Listener {
         fun onRegisteredChanged(registered: Boolean)
@@ -67,7 +68,7 @@ class InputExtClient(
     }
 
     /** 开关变化时用：关闭需要注销回调，打开需要重新注册。 */
-    fun setEnabled(enabled: Boolean) {
+    override fun setEnabled(enabled: Boolean) {
         handler.post {
             val binder = service
             val cb = callback

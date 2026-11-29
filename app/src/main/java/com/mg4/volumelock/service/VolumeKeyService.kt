@@ -11,13 +11,11 @@ import androidx.core.app.NotificationCompat
 import com.mg4.volumelock.App
 import com.mg4.volumelock.android.audio.VolumeChannel
 import com.mg4.volumelock.android.input.InputExtClient
-import com.mg4.volumelock.core.key.KeyEventPolicy
-import com.mg4.volumelock.core.key.KeyIntent
-import com.mg4.volumelock.core.key.KeyPress
 import com.mg4.volumelock.core.log.LogEvent
+import com.mg4.volumelock.core.session.TakeoverFact
+import com.mg4.volumelock.core.session.TakeoverSession
 import com.mg4.volumelock.core.state.TakeoverState
-import com.mg4.volumelock.core.volume.MediaStepper
-import com.mg4.volumelock.core.volume.StepResult
+import com.mg4.volumelock.core.volume.MediaLevel
 import com.mg4.volumelock.data.AppState
 import com.mg4.volumelock.data.EventLogStore
 import com.mg4.volumelock.data.SettingsRepository
@@ -29,10 +27,10 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
 /**
- * 前台服务：只做 Android 生命周期与接线——起来、绑通道、绑按键回调、关机。
+ * 前台服务：只做 Android 的生命周期与接线——起来、绑通道、绑按键回调、关机。
  *
- * 判断「归不归我们管」交给 [TakeoverState]，步进交给 [MediaStepper]，文案交给 [EventLogStore]；
- * 本类自己不再持有开关、不推界面状态、不拼日志文案。
+ * 顺序与判断都交给 [TakeoverSession]：服务只把适配器报来的事实转发给它，再把它的
+ * 出口接到事件日志、界面读数与通知上。本类不再持有连调、不推界面状态、不拼文案。
  *
  * 行为不变量：只写 groupId=1、flags=0、回调零 IO、通道异常静默回落。
  */
@@ -49,10 +47,6 @@ class VolumeKeyService : Service() {
         fun start(context: Context) {
             val intent = Intent(context, VolumeKeyService::class.java).setAction(ACTION_START)
             context.startForegroundService(intent)
-        }
-
-        fun stop(context: Context) {
-            context.stopService(Intent(context, VolumeKeyService::class.java))
         }
 
         fun setEnabled(context: Context, enabled: Boolean) {
@@ -72,7 +66,7 @@ class VolumeKeyService : Service() {
     private lateinit var takeover: TakeoverState
     private lateinit var channel: VolumeChannel
     private lateinit var input: InputExtClient
-    private lateinit var stepper: MediaStepper
+    private lateinit var session: TakeoverSession
 
     override fun onCreate() {
         super.onCreate()
@@ -86,16 +80,18 @@ class VolumeKeyService : Service() {
         startForeground(NOTIFICATION_ID, buildNotification())
 
         channel = VolumeChannel(this, channelListener)
-        stepper = MediaStepper(
-            port = channel,
-            scope = scope,
-            observer = stepObserver,
-        )
         input = InputExtClient(
             context = this,
             consumeDecider = { takeover.shouldConsume },
-            onKey = ::onKeyPress,
+            onKey = { press -> session.onKeyPress(press) },
             listener = inputListener,
+        )
+        session = TakeoverSession(
+            port = channel,
+            keys = input,
+            takeover = takeover,
+            scope = scope,
+            sink = sink,
         )
 
         logStore.log(LogEvent.ServiceRunning(running = true))
@@ -103,7 +99,7 @@ class VolumeKeyService : Service() {
         input.start()
 
         scope.launch {
-            settings.enabled.collect(::applyEnabled)
+            settings.enabled.collect { value -> session.setEnabled(value) }
         }
     }
 
@@ -124,7 +120,8 @@ class VolumeKeyService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
-        stepper.stopRamp()
+        // 先停连调，再拆通道：反过来连调会往一条正在断的通道里写
+        session.stop()
         runCatching { input.shutdown() }
         runCatching { channel.shutdown() }
         scope.cancel()
@@ -132,72 +129,37 @@ class VolumeKeyService : Service() {
         super.onDestroy()
     }
 
-    // ---------- 开关 ----------
+    // ---------- 会话的出口 ----------
 
-    private fun applyEnabled(value: Boolean) {
-        if (takeover.enabled.value == value) return
-        takeover.setEnabled(value)
-        // 开关关闭 = 立刻停连调：不能等抬起（注销后那条 UP 永远不会来）
-        if (!value) stepper.stopRamp()
-        input.setEnabled(value)
-        logStore.log(LogEvent.Switched(on = value))
-        refreshNotification()
-    }
+    private val sink = object : TakeoverSession.Sink {
+        override fun event(event: LogEvent) = logStore.log(event)
 
-    // ---------- 按键 ----------
-
-    private fun onKeyPress(press: KeyPress) {
-        when (KeyEventPolicy.decide(press)) {
-            KeyIntent.STEP_UP -> stepper.step(+1)
-            KeyIntent.STEP_DOWN -> stepper.step(-1)
-            KeyIntent.RAMP_UP -> stepper.startRamp(+1)
-            KeyIntent.RAMP_DOWN -> stepper.startRamp(-1)
-            KeyIntent.STOP_RAMP -> stepper.stopRamp()
-            KeyIntent.IGNORE -> Unit
+        override fun level(level: MediaLevel) {
+            state.mediaLevel.value = level
         }
+
+        override fun takeoverChanged() = refreshNotification()
     }
 
-    /** 步进结果只在这里落成界面读数与事件；别处不写媒体音量。 */
-    private val stepObserver = MediaStepper.Observer { result, ramping ->
-        when (result) {
-            is StepResult.Applied -> {
-                state.mediaLevel.value = result.to
-                logStore.log(LogEvent.Stepped(result.from.value, result.to.value, ramping))
-            }
-
-            is StepResult.WriteFailed -> logStore.log(
-                LogEvent.WriteRejected(result.from.value, result.attempted, ramping),
-            )
-
-            StepResult.Unavailable -> logStore.log(LogEvent.ChannelUnavailable(ramping))
-
-            is StepResult.Refreshed -> state.mediaLevel.value = result.level
-        }
-    }
-
-    // ---------- 通道 / 输入回调 ----------
+    // ---------- 适配器的入口 ----------
 
     private val channelListener = object : VolumeChannel.Listener {
         override fun onReadyChanged(ready: Boolean) {
-            if (ready) takeover.markReady() else takeover.markLost()
-            if (ready) stepper.refresh()
-            logStore.log(LogEvent.ChannelChanged(ready))
-            refreshNotification()
+            session.on(TakeoverFact.ChannelReady(ready))
         }
 
         override fun onError(message: String) {
-            takeover.markFailed()
-            logStore.log(LogEvent.ChannelError(message))
+            session.on(TakeoverFact.ChannelFailed(message))
         }
     }
 
     private val inputListener = object : InputExtClient.Listener {
         override fun onRegisteredChanged(registered: Boolean) {
-            logStore.log(LogEvent.KeyCallbackChanged(registered))
+            session.on(TakeoverFact.KeysRegistered(registered))
         }
 
         override fun onError(message: String) {
-            logStore.log(LogEvent.KeyChannelError(message))
+            session.on(TakeoverFact.KeyChannelFailed(message))
         }
     }
 

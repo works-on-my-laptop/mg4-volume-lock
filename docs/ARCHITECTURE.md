@@ -29,7 +29,7 @@ ui/        Compose 界面：只读 AppState 的 StateFlow，不碰 Binder/Parcel
 service/   前台服务（持有通道与按键客户端）、开机接收器
 android/   车机 Binder 适配：按键回调注册、音量通道客户端
 data/      DataStore 设置、事件日志（JSONL）、进程内 AppState
-core/      纯 Kotlin：按键判定、接管状态、步进计划与连调、事件与文案（可 JVM 单测）
+core/      纯 Kotlin：按键判定、接管状态、接管会话、步进计划与连调、事件与文案（可 JVM 单测）
 di/        手写 AppContainer
 ```
 
@@ -51,6 +51,8 @@ di/        手写 AppContainer
 ## 5 消费判定与界面状态
 
 这两个答案由同一个模块给出：`core/state/TakeoverState`。它只收事实（开关、通道就绪、是否曾经就绪、是否失败过），自己推出结论；服务与界面都不再各自算。
+
+谁负责按顺序喂这些事实？`core/session/TakeoverSession`。开关、通道就绪/断开/失败、按键回调注册、一次按键，全都只进这一个模块；它决定先停连调还是先注销、什么时候刷新读数、记哪条事件。服务因此只剩两件事：把适配器的事实转发进去，把它的出口接到日志、界面读数与通知上。顺序是会话的实现细节，由 `TakeoverSessionTest` 钉住。
 
 ```
 shouldConsume = 开关打开 && 音量通道就绪
