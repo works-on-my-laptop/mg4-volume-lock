@@ -5,11 +5,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * 接管状态的全部组合：开关 × 通道就绪 × 曾经就绪 / 曾经失败。
- *
- * 这张表以前散在服务的两个方法里、没有任何测试；现在它是这个模块唯一的对外约定。
- */
 class TakeoverStateTest {
 
     @Test
@@ -37,7 +32,7 @@ class TakeoverStateTest {
         assertTrue(takeover.shouldConsume)
     }
 
-    /** Q1 定案：开关开着但一直连不上，界面直接说「通道异常」，不无限转圈。 */
+    /** 开关开着但一直连不上，界面直接说「通道异常」，不无限转圈。 */
     @Test
     fun failedBeforeEverReady_isChannelDown_notConnecting() {
         val takeover = TakeoverState()

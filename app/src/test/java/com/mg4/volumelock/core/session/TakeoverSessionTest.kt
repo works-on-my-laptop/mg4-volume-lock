@@ -18,12 +18,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * 接管会话的全部顺序：开关 × 事实 × 按键。
- *
- * 这些规矩以前散在 VolumeKeyService 的注释里、没有任何测试。现在它们是这个模块
- * 唯一的对外约定：服务只转发，结论在这里推。
- */
 @OptIn(ExperimentalCoroutinesApi::class)
 class TakeoverSessionTest {
 
@@ -150,7 +144,6 @@ class TakeoverSessionTest {
         assertEquals(3, h.port.steps.size)
     }
 
-    /** 只写在注释里的那条规矩：先停连调，再注销回调。 */
     @Test
     fun disable_stopsTheRamp_beforeUnregisteringKeys() = runTest {
         val h = harness()

@@ -1,7 +1,7 @@
 package com.mg4.volumelock.core.log
 
 /**
- * 事件种类：界面据此决定用不用错误色，JSONL 按 [stored] 落盘。
+ * 事件种类：JSONL 按 [stored] 落盘。
  *
  * [stored] 是磁盘上的历史值——只许新增，不许改，改了旧日志就对不上。
  */

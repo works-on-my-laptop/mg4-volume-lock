@@ -63,6 +63,9 @@ class VolumeChannel(
     private var boundsMin = 0
     private var boundsMax = 30
 
+    // 车机实际上报的上限；读不到时为 null。步进仍用 boundsMax 兜底。
+    private var reportedMax: Int? = null
+
     val isReady: Boolean get() = volume != null
 
     fun start() {
@@ -195,8 +198,10 @@ class VolumeChannel(
 
     /** 媒体组范围（tx4 / tx3），握手后读一次。只在通道线程调用。 */
     private fun readBounds() {
-        boundsMin = readIntBlocking(GROUP_MEDIA, 4, 0)
-        boundsMax = readIntBlocking(GROUP_MEDIA, 3, 30)
+        boundsMin = readIntBlocking(GROUP_MEDIA, 4) ?: 0
+        val max = readIntBlocking(GROUP_MEDIA, 3)
+        boundsMax = max ?: 30
+        reportedMax = max
     }
 
     override fun step(direction: Int, onResult: (StepResult) -> Unit) {
@@ -234,11 +239,12 @@ class VolumeChannel(
     private fun readMediaLevel(): MediaLevel? {
         val level = readVolumeBlocking(GROUP_MEDIA)
         if (level < 0) return null
-        return MediaLevel(level, boundsMin, boundsMax)
+        return MediaLevel(level, boundsMin, boundsMax, reportedMax = reportedMax)
     }
 
-    private fun readIntBlocking(group: Int, transaction: Int, fallback: Int): Int {
-        val v = volume ?: return fallback
+    /** 读一个整数；通道不在或设备读失败都返回 null，由调用方决定兜底。 */
+    private fun readIntBlocking(group: Int, transaction: Int): Int? {
+        val v = volume ?: return null
         val data = Parcel.obtain()
         val reply = Parcel.obtain()
         return try {
@@ -249,7 +255,7 @@ class VolumeChannel(
             reply.readException()
             reply.readInt()
         } catch (t: Throwable) {
-            fallback
+            null
         } finally {
             reply.recycle()
             data.recycle()

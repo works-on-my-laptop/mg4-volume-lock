@@ -2,9 +2,9 @@
 
 把 MG4 车机方向盘右侧滚轮变成「只调媒体音量」的开关——导航播报时按音量键，不再把导航音量一起调小/调大。
 
-测试车型：**国内 2026 款 MG4 530 智趣版**。
+![界面预览](docs/images/main-light.png)
 
-![主界面](docs/images/main-light.png)
+界面预览使用示例数据。
 
 ## 它解决什么问题
 
@@ -47,11 +47,30 @@ adb install -r -i com.zone.hmi.appstore app-release.apk
 - 可以提 Issue，但**不保证查看或回复**；遇到问题请先看「最近事件」日志并自行排查；
 - 不提供定制、不做适配、不承诺持续更新。
 
-## 开发与原理
+## 开发
 
-- 构建与测试命令：[`justfile`](justfile)（`just build` / `just test` / `just check`）
-- 代码结构、行为约定与实现原理（为什么不能走 AudioManager、按键如何被抢先消费、音量通道怎么走）：[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
-- 界面规范与 HTML 预览：[design/](design/)
+两种方式都需要 Android SDK：用环境变量 `ANDROID_HOME` 或 `local.properties` 的 `sdk.dir` 指向 SDK，二选一。
+
+### Android Studio
+
+用 Android Studio 打开仓库即可构建：使用自带的 JBR 与仓库内的 Gradle Wrapper，不需要另装 JDK，也不依赖 mise。
+
+### 命令行
+
+使用 mise 提供的 Java（Temurin 21）与仓库内的 Gradle Wrapper；Windows 上用 Git Bash 运行：
+
+```bash
+mise install        # 安装 JDK 21 与开发工具
+mise run debug      # 构建 debug APK
+mise run build      # 构建 release APK
+mise run test       # 运行 JVM 单测
+```
+
+直接调用 Gradle 用 `mise exec -- ./gradlew ...`；`mise run hooks` 安装 pre-commit（可选）。
+
+## 原理
+
+见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
 
 ## 许可证
 

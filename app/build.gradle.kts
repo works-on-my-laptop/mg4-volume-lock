@@ -23,14 +23,13 @@ android {
 
     defaultConfig {
         applicationId = "com.mg4.volumelock"
-        // minSdk 只是安装门槛：代码只用 API 26+ 的东西，28 更宽容（低配车机若是 Android 10 也能装）
         minSdk = 28
         // 车机是 Android 11 / SDK 30：不要升到 31+，会引入前台服务类型、通知权限等新行为
         targetSdk = 30
         versionCode = appVersionCode
         versionName = appVersionName
 
-        // 「关于」弹窗展示用：构建时间 + git 短哈希（配置期注入）
+        // 「关于」页展示用：构建时间 + git 短哈希（配置期注入）
         buildConfigField("String", "BUILD_TIME", "\"$buildTime\"")
         buildConfigField("String", "GIT_COMMIT", "\"$gitCommit\"")
     }
@@ -99,6 +98,7 @@ dependencies {
     implementation(libs.androidx.compose.ui.graphics)
     implementation(libs.androidx.compose.foundation)
     implementation(libs.androidx.compose.material3)
+    implementation(libs.androidx.compose.material.icons.extended)
     implementation(libs.androidx.compose.ui.tooling.preview)
 
     implementation(libs.androidx.datastore.preferences)

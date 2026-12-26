@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 夜间启动窗口先给深色底，避免 Compose 绘制前闪白；颜色用框架资源，不写十六进制 -->
+    <style name="Theme.VolumeLock" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@android:color/black</item>
+    </style>
+</resources>

@@ -4,8 +4,6 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.lifecycle.lifecycleScope
-import androidx.compose.runtime.getValue
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -24,10 +22,9 @@ class MainActivity : ComponentActivity() {
         }
         setContent {
             val viewModel: VolumeLockViewModel = viewModel(
-                factory = VolumeLockViewModel.factory(container.state, container.settings, applicationContext),
+                factory = VolumeLockViewModel.factory(container.state, applicationContext),
             )
-            val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
-            VolumeLockTheme(themeMode = themeMode) {
+            VolumeLockTheme {
                 VolumeLockScreen(viewModel)
             }
         }
